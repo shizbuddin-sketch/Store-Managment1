@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Store Management System</title>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+
+<style>
+body{margin:0;font-family:Arial;background:#111;color:#fff}
+
+header{
+display:flex;
+justify-content:space-between;
+padding:15px;
+background:#1c1c1c;
+position:sticky;
+top:0;
+}
+
+header h1{color:orange}
+
+nav a{
+color:white;
+margin-left:10px;
+cursor:pointer;
+font-weight:bold;
+}
+
+.page{display:none;padding:15px}
+.active{display:block}
+
+input{
+padding:7px;
+margin:5px 0;
+width:220px;
+}
+
+button{
+padding:7px 10px;
+cursor:pointer;
+background:orange;
+border:none;
+border-radius:5px;
+margin:2px;
+}
+
+.box{
+background:#222;
+padding:10px;
+margin-top:10px;
+border-radius:10px;
+}
+
+.product{
+display:flex;
+justify-content:space-between;
+align-items:center;
+padding:8px;
+background:#2a2a2a;
+margin:5px 0;
+border-radius:5px;
+}
+</style>
+</head>
+
+<body>
+
+<header>
+<h1>Store Management System</h1>
+<nav>
+<a onclick="show('home')">Home</a>
+<a onclick="show('bill')">Billing</a>
+<a onclick="show('admin')">Admin</a>
+</nav>
+</header>
+
+<!-- HOME -->
+<div id="home" class="page active">
+<h2 style="color:orange">Products</h2>
+<input id="search" oninput="render()">
+<div id="list"></div>
+</div>
+
+<!-- BILL -->
+<div id="bill" class="page">
+
+<h2 style="color:orange">Billing</h2>
+
+<input id="cname" placeholder="Customer Name"><br>
+<input id="cphone" placeholder="Phone"><br>
+
+<input id="pname" placeholder="Product"><br>
+<input id="qty" type="number" placeholder="Qty"><br>
+<input id="price" type="number" placeholder="Price"><br>
+
+<button onclick="addToBill()">Add to Bill</button>
+
+<div id="billBox"></div>
+
+<h3 id="total">Total: 0</h3>
+
+<input id="paid" type="number" placeholder="Paid Amount" oninput="calcDue()"><br>
+
+<h3 id="paidShow">Paid: 0</h3>
+<h3 id="dueShow">Due: 0</h3>
+
+<button onclick="saveBill()">Save Bill</button>
+<button onclick="downloadBill()">Download Bill</button>
+
+<div id="result"></div>
+</div>
+
+<!-- ADMIN -->
+<div id="admin" class="page">
+
+<h2 style="color:orange">Admin Panel</h2>
+
+<div id="loginBox">
+<input id="user" placeholder="Username"><br>
+<input id="pass" type="password" placeholder="Password"><br>
+<button onclick="login()">Login</button>
+</div>
+
+<div id="panel" style="display:none">
+
+<!-- ADD PRODUCT -->
+<div class="box">
+<h3>Add / Edit Product</h3>
+<input id="n" placeholder="Name"><br>
+<input id="pr" type="number" placeholder="Price"><br>
+<input id="qu" type="number" placeholder="Quantity"><br>
+<button onclick="addProduct()">Save Product</button>
+</div>
+
+<!-- PRODUCTS -->
+<div class="box">
+<h3>Products</h3>
+<div id="products"></div>
+</div>
+
+<!-- CUSTOMERS -->
+<div class="box">
+<h3>Customers</h3>
+<div id="customers"></div>
+</div>
+
+<!-- DUE -->
+<div class="box">
+<h3>Due Customers</h3>
+<div id="due"></div>
+</div>
+
+</div>
+</div>
+
+<script>
+
+/* STORAGE */
+let products = JSON.parse(localStorage.getItem("products")) || [];
+let customers = JSON.parse(localStorage.getItem("customers")) || [];
+
+let bill = [];
+let currentTotal = 0;
+let editIndex = -1;
+
+function save(){
+localStorage.setItem("products", JSON.stringify(products));
+localStorage.setItem("customers", JSON.stringify(customers));
+}
+
+/* NAV */
+function show(p){
+document.querySelectorAll(".page").forEach(x=>x.classList.remove("active"));
+document.getElementById(p).classList.add("active");
+}
+
+/* HOME */
+function render(){
+let q = search.value?.toLowerCase() || "";
+let box = document.getElementById("list");
+box.innerHTML="";
+
+products
+.filter(p=>p.name.toLowerCase().includes(q))
+.forEach((p,i)=>{
+box.innerHTML+=`
+<div class="product">
+<span>${p.name} | Rs ${p.price} | Stock ${p.qty}</span>
+<button onclick="selectProduct(${i})">Add</button>
+</div>`;
+});
+}
+
+function selectProduct(i){
+pname.value = products[i].name;
+price.value = products[i].price;
+qty.value = 1;
+show("bill");
+}
+
+/* ADMIN PRODUCT ADD / EDIT */
+function addProduct(){
+
+if(editIndex === -1){
+products.push({
+name:n.value,
+price:+pr.value,
+qty:+qu.value
+});
+}else{
+products[editIndex].name = n.value;
+products[editIndex].price = +pr.value;
+products[editIndex].qty = +qu.value;
+editIndex = -1;
+}
+
+save();
+admin();
+render();
+
+n.value=pr.value=qu.value="";
+}
+
+/* EDIT */
+function editProduct(i){
+n.value = products[i].name;
+pr.value = products[i].price;
+qu.value = products[i].qty;
+editIndex = i;
+}
+
+/* DELETE */
+function deleteProduct(i){
+products.splice(i,1);
+save();
+admin();
+render();
+}
+
+/* BILL */
+function addToBill(){
+
+let name=pname.value;
+let q=+qty.value;
+let pr=+price.value;
+
+let p = products.find(x=>x.name===name);
+
+if(!p || p.qty < q){
+alert("Not enough stock");
+return;
+}
+
+p.qty -= q;
+save();
+
+bill.push({n:name,q,pr,t:q*pr});
+updateBill();
+render();
+admin();
+}
+
+function updateBill(){
+
+let box=document.getElementById("billBox");
+box.innerHTML="";
+currentTotal = 0;
+
+bill.forEach(x=>{
+currentTotal += x.t;
+box.innerHTML+=`<div>${x.n} ${x.q} x ${x.pr} = ${x.t}</div>`;
+});
+
+total.innerText="Total: "+currentTotal;
+calcDue();
+}
+
+/* PAID + DUE */
+function calcDue(){
+let paid = +document.getElementById("paid").value || 0;
+let due = currentTotal - paid;
+
+paidShow.innerText = "Paid: " + paid;
+dueShow.innerText = "Due: " + due;
+}
+
+/* SAVE BILL */
+function saveBill(){
+
+let paid = +document.getElementById("paid").value || 0;
+let due = currentTotal - paid;
+
+customers.push({
+id:Date.now(),
+name:cname.value,
+phone:cphone.value,
+items:[...bill],
+total:currentTotal,
+paid,
+due,
+date:new Date().toLocaleString()
+});
+
+save();
+
+bill=[];
+updateBill();
+
+result.innerHTML="Saved ✔";
+admin();
+}
+
+/* ADMIN */
+function admin(){
+
+let pbox=document.getElementById("products");
+let cbox=document.getElementById("customers");
+let dbox=document.getElementById("due");
+
+pbox.innerHTML="";
+cbox.innerHTML="";
+dbox.innerHTML="";
+
+/* PRODUCTS */
+products.forEach((p,i)=>{
+pbox.innerHTML+=`
+<div class="product">
+${p.name} | ${p.price} | ${p.qty}
+<button onclick="editProduct(${i})">Edit</button>
+<button onclick="deleteProduct(${i})">Delete</button>
+</div>`;
+});
+
+/* CUSTOMERS */
+customers.forEach((c,i)=>{
+cbox.innerHTML+=`
+<div class="product">
+${c.name} | Total ${c.total} | Paid ${c.paid} | Due ${c.due}
+<button onclick="downloadOne(${i})">PDF</button>
+</div>`;
+});
+
+/* DUE */
+customers.filter(c=>c.due>0).forEach(c=>{
+dbox.innerHTML+=`
+<div style="color:red">${c.name} | Due ${c.due}</div>`;
+});
+
+}
+
+/* LOGIN */
+function login(){
+if(user.value==="admin" && pass.value==="hizb"){
+loginBox.style.display="none";
+panel.style.display="block";
+admin();
+}
+}
+
+/* DOWNLOAD */
+function downloadBill(){
+
+generatePDF({
+name:cname.value,
+phone:cphone.value,
+items:bill,
+total:currentTotal,
+paid:+paid.value||0,
+due:currentTotal-(+paid.value||0),
+date:new Date().toLocaleString()
+},"bill.pdf");
+
+}
+
+function downloadOne(i){
+generatePDF(customers[i],customers[i].name+".pdf");
+}
+
+/* PDF */
+function generatePDF(d,name){
+
+const {jsPDF}=window.jspdf;
+let pdf=new jsPDF();
+let y=10;
+
+pdf.text("Name: "+d.name,10,y);y+=10;
+pdf.text("Phone: "+d.phone,10,y);y+=10;
+pdf.text("Date: "+d.date,10,y);y+=10;
+
+d.items.forEach(x=>{
+pdf.text(`${x.n} ${x.q} x ${x.pr} = ${x.t}`,10,y);
+y+=10;
+});
+
+pdf.text("Total: "+d.total,10,y);y+=10;
+pdf.text("Paid: "+d.paid,10,y);y+=10;
+pdf.text("Due: "+d.due,10,y);
+
+pdf.save(name);
+}
+
+/* INIT */
+render();
+admin();
+
+</script>
+
+</body>
+</html>
